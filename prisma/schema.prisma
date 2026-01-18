@@ -1,0 +1,404 @@
+// Agency Full-Stack Starter Kit V2 - Prisma Schema
+// 대행사 운영에 최적화된 멀티테넌시 구조
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// 인증 및 조직 관리 (Auth & Organization)
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  password      String?   // 이메일/비밀번호 로그인용 (해시됨)
+
+  // 관계
+  accounts      Account[]
+  sessions      Session[]
+  memberships   Membership[]
+  assignedLeads Lead[]      @relation("AssignedLeads")
+  leadNotes     LeadNote[]
+  auditLogs     AuditLog[]
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("users")
+}
+
+// NextAuth.js 계정 연동 (OAuth)
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+// NextAuth.js 세션
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// 이메일 인증 토큰
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// 조직 (고객사 또는 내부 팀)
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique  // URL용 슬러그
+  logo        String?
+  description String?
+
+  // 설정
+  settings    Json     @default("{}")  // 조직별 설정 (알림, 웹훅 등)
+
+  // 관계
+  memberships Membership[]
+  campaigns   Campaign[]
+  leads       Lead[]
+  eventLogs   EventLog[]
+  auditLogs   AuditLog[]
+  webhookLogs WebhookLog[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("organizations")
+}
+
+// 조직 멤버십 (역할 기반)
+model Membership {
+  id             String   @id @default(cuid())
+  userId         String
+  organizationId String
+  role           Role     @default(VIEWER)
+
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, organizationId])
+  @@map("memberships")
+}
+
+// 역할 정의
+enum Role {
+  ADMIN    // 조직 설정, 멤버 관리, 결제/보안 키 관리
+  MANAGER  // 캠페인 생성/편집, 리드 처리, 리포트 확인
+  VIEWER   // 읽기 전용 (리드/리포트만)
+}
+
+// ============================================
+// 캠페인 및 랜딩 페이지 (Campaign & Landing)
+// ============================================
+
+model Campaign {
+  id             String         @id @default(cuid())
+  organizationId String
+
+  // 기본 정보
+  name           String
+  slug           String         // 랜딩 URL: /l/[slug]
+  description    String?
+  status         CampaignStatus @default(DRAFT)
+
+  // 랜딩 페이지 설정 (JSON)
+  landingConfig  Json           @default("{}")
+  // 예: {
+  //   "hero": { "title": "", "subtitle": "", "cta": "" },
+  //   "form": { "fields": [], "privacyText": "" },
+  //   "theme": { "primaryColor": "", "bgImage": "" }
+  // }
+
+  // 알림 설정 (JSON)
+  notificationConfig Json       @default("{}")
+  // 예: {
+  //   "discord": { "webhookUrl": "", "mentions": [] },
+  //   "email": { "enabled": true, "recipients": [] }
+  // }
+
+  // 관계
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads          Lead[]
+  eventLogs      EventLog[]
+
+  // 통계 캐시 (성능 최적화)
+  leadCount      Int            @default(0)
+
+  startDate      DateTime?
+  endDate        DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@index([status])
+  @@map("campaigns")
+}
+
+enum CampaignStatus {
+  DRAFT     // 초안
+  ACTIVE    // 활성화
+  PAUSED    // 일시 중지
+  ARCHIVED  // 보관됨
+}
+
+// ============================================
+// 리드 및 CRM (Leads & CRM)
+// ============================================
+
+model Lead {
+  id             String     @id @default(cuid())
+  organizationId String
+  campaignId     String
+  assigneeId     String?    // 담당자
+
+  // 기본 정보
+  status         LeadStatus @default(NEW)
+
+  // 폼 데이터 (동적 필드)
+  data           Json       @default("{}")
+  // 예: { "name": "", "phone": "", "email": "", "message": "" }
+
+  // 추적 정보 (마케팅 필수)
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  utmContent     String?
+  utmTerm        String?
+
+  // 클릭 ID (광고 플랫폼)
+  gclid          String?    // Google Ads
+  fbclid         String?    // Facebook/Meta
+  wbraid         String?    // Google Web-to-App
+  gbraid         String?    // Google Web-to-App (브라우저)
+
+  // 세션/접속 정보
+  sessionId      String?
+  landingPath    String?
+  referer        String?
+  ip             String?
+  userAgent      String?
+
+  // 관계
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign       Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  assignee       User?        @relation("AssignedLeads", fields: [assigneeId], references: [id])
+  notes          LeadNote[]
+
+  // 상태 변경 시간
+  contactedAt    DateTime?
+  qualifiedAt    DateTime?
+  closedAt       DateTime?
+
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([organizationId])
+  @@index([campaignId])
+  @@index([status])
+  @@index([assigneeId])
+  @@index([createdAt])
+  @@index([utmSource])
+  @@map("leads")
+}
+
+enum LeadStatus {
+  NEW        // 신규
+  CONTACTED  // 연락함
+  QUALIFIED  // 적합
+  WON        // 성사
+  LOST       // 미성사
+}
+
+// 리드 메모/콜로그
+model LeadNote {
+  id        String   @id @default(cuid())
+  leadId    String
+  authorId  String
+
+  content   String   @db.Text
+  type      NoteType @default(NOTE)
+
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@map("lead_notes")
+}
+
+enum NoteType {
+  NOTE       // 일반 메모
+  CALL       // 통화 기록
+  EMAIL      // 이메일 기록
+  MEETING    // 미팅 기록
+  STATUS     // 상태 변경 기록
+}
+
+// ============================================
+// 이벤트 추적 (Event Tracking)
+// ============================================
+
+model EventLog {
+  id             String   @id @default(cuid())
+  organizationId String?
+  campaignId     String?
+
+  // 이벤트 정보
+  type           String   // page_view, lead_submit, button_click, etc.
+  payload        Json     @default("{}")
+
+  // 추적 정보
+  sessionId      String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+
+  // 접속 정보
+  path           String?
+  referer        String?
+  ip             String?
+  userAgent      String?
+
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  campaign       Campaign?     @relation(fields: [campaignId], references: [id])
+
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([campaignId])
+  @@index([type])
+  @@index([sessionId])
+  @@index([createdAt])
+  @@map("event_logs")
+}
+
+// ============================================
+// 운영 및 보안 (Operations & Security)
+// ============================================
+
+// 감사 로그 (누가 무엇을 변경했는지)
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorId        String?  // 변경을 수행한 사용자
+
+  action         String   // CREATE, UPDATE, DELETE
+  entity         String   // Lead, Campaign, etc.
+  entityId       String
+
+  before         Json?    // 변경 전 데이터
+  after          Json?    // 변경 후 데이터
+
+  metadata       Json     @default("{}")  // 추가 정보
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor          User?        @relation(fields: [actorId], references: [id])
+
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([actorId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// 웹훅 수신 로그
+model WebhookLog {
+  id             String   @id @default(cuid())
+  organizationId String?
+
+  source         String   // 웹훅 발신처
+  endpoint       String   // 수신 엔드포인트
+
+  signatureValid Boolean  // HMAC 서명 검증 결과
+  statusCode     Int      // 응답 상태 코드
+
+  headers        Json     @default("{}")
+  payload        Json     @default("{}")
+  response       Json?
+
+  error          String?
+
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([source])
+  @@index([createdAt])
+  @@map("webhook_logs")
+}
+
+// 자동화 작업 실행 기록
+model JobRun {
+  id          String    @id @default(cuid())
+
+  jobName     String    // lead-discord, daily-summary 등
+  triggerId   String?   // Trigger.dev 작업 ID
+
+  status      JobStatus @default(PENDING)
+
+  input       Json      @default("{}")
+  output      Json?
+  error       String?
+
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  createdAt   DateTime  @default(now())
+
+  @@index([jobName])
+  @@index([status])
+  @@index([createdAt])
+  @@map("job_runs")
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
