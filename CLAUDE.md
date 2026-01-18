@@ -79,7 +79,7 @@ const { userId, role } = await requirePermission(organizationId, "lead:update")
 
 - Next.js 16 (App Router) + React 19
 - Tailwind CSS 4 + shadcn/ui
-- Prisma 7 + PostgreSQL
+- Prisma 7 + MariaDB
 - NextAuth v5 (JWT 세션)
 - Zod v4
 - Upstash Redis (Rate Limiting)
