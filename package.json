@@ -5,13 +5,16 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
+    "build:notify": "npm run build && powershell -ExecutionPolicy Bypass -File scripts/notify.ps1 \"빌드 완료\" \"Next.js 빌드가 성공적으로 완료되었습니다\" \"success\" || powershell -ExecutionPolicy Bypass -File scripts/notify.ps1 \"빌드 실패\" \"빌드 중 오류가 발생했습니다\" \"error\"",
     "start": "next start",
     "lint": "eslint",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
+    "db:push:notify": "npm run db:push && powershell -ExecutionPolicy Bypass -File scripts/notify.ps1 \"DB 업데이트 완료\" \"Prisma 스키마가 데이터베이스에 적용되었습니다\" \"success\" || powershell -ExecutionPolicy Bypass -File scripts/notify.ps1 \"DB 업데이트 실패\" \"데이터베이스 업데이트 중 오류가 발생했습니다\" \"error\"",
     "db:migrate": "prisma migrate dev",
+    "db:migrate:notify": "npm run db:migrate && powershell -ExecutionPolicy Bypass -File scripts/notify.ps1 \"마이그레이션 완료\" \"데이터베이스 마이그레이션이 완료되었습니다\" \"success\" || powershell -ExecutionPolicy Bypass -File scripts/notify.ps1 \"마이그레이션 실패\" \"마이그레이션 중 오류가 발생했습니다\" \"error\"",
     "db:studio": "prisma studio"
   },
   "dependencies": {
