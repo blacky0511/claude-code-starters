@@ -85,3 +85,24 @@ const { userId, role } = await requirePermission(organizationId, "lead:update")
 - Upstash Redis (Rate Limiting)
 - Trigger.dev v4 (백그라운드 작업)
 - Resend (이메일)
+
+## 커스텀 커맨드
+
+`.claude/commands/` 폴더에 정의된 커맨드:
+
+| 커맨드 | 설명 |
+|--------|------|
+| `/api-route` | 권한 체크, Rate Limiting 포함된 API 라우트 생성 |
+| `/trigger-job` | Trigger.dev 백그라운드 작업 생성 (이벤트/크론) |
+| `/new-feature` | 풀스택 기능 스캐폴딩 (스키마, API, 페이지, 컴포넌트) |
+| `/commit` | 현재 변경사항 분석 및 커밋 생성 |
+
+## 환경 변수
+
+필수 환경 변수 (`.env.local`):
+```
+DATABASE_URL          # MariaDB 연결 문자열
+NEXTAUTH_SECRET       # 인증 시크릿 (openssl rand -base64 32)
+NEXTAUTH_URL          # 앱 URL
+UPSTASH_REDIS_REST_*  # Rate Limiting용 Redis
+```
