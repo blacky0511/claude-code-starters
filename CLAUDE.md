@@ -96,6 +96,9 @@ const { userId, role } = await requirePermission(organizationId, "lead:update")
 | `/trigger-job` | Trigger.dev 백그라운드 작업 생성 (이벤트/크론) |
 | `/new-feature` | 풀스택 기능 스캐폴딩 (스키마, API, 페이지, 컴포넌트) |
 | `/commit` | 현재 변경사항 분석 및 커밋 생성 |
+| `/test-generate` | API, 컴포넌트, 유틸 함수에 대한 테스트 코드 생성 (Vitest) |
+| `/security-audit` | 권한 체크, Rate Limit, 인젝션 등 보안 검사 리포트 |
+| `/landing-analyze` | SEO, 성능, 접근성 등 랜딩 페이지 분석 리포트 |
 
 ## 환경 변수
 
